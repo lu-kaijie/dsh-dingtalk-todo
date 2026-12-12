@@ -3,12 +3,26 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { LlmRuntime } from '@deepseek-ai/dsh-llm'
 import { dws, program, resolveIdentity, type DingtalkUser } from './commands.ts'
 import type { TodoConfig } from './config.ts'
-import { pollSelfChat, understand as understandMessage, watchMentions, type Loops, type MessageContext, type Understood } from './loops.ts'
+import { Analyst } from './agent.ts'
+import { analysisPrompt, parseUnderstood, pollSelfChat, understand as understandMessage, watchMentions, type Loops, type MessageContext, type Understood } from './loops.ts'
 import { pushRecent, Store, type RecentItem, type TodoState } from './state.ts'
 import { StatusBoard, type Snapshot } from './status.ts'
 import { PREFIX, PRIORITY, summarize } from './text.ts'
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/** Rejects as soon as `signal` aborts, so a stopped listener does not wait for an in-flight analysis. */
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error('stopped'))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => { signal.removeEventListener('abort', onAbort); reject(new Error('stopped')) }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      value => { signal.removeEventListener('abort', onAbort); resolve(value) },
+      error => { signal.removeEventListener('abort', onAbort); reject(error) },
+    )
+  })
+}
 
 /** Owns the dws identity, the persisted state, the status board and the two listeners. */
 export class Runtime implements Loops {
@@ -16,6 +30,7 @@ export class Runtime implements Loops {
   readonly status = new StatusBoard()
   readonly state: TodoState
   private readonly store: Store
+  private readonly analyst: Analyst
   private readonly controller = new AbortController()
   private currentUser?: DingtalkUser
   private readonly userReady: Promise<DingtalkUser>
@@ -30,6 +45,7 @@ export class Runtime implements Loops {
     this.ctx = ctx
     this.config = config
     this.store = new Store(config.stateDir)
+    this.analyst = new Analyst(ctx, config.stateDir)
     this.state = this.store.read()
     this.userReady = new Promise((resolve) => { this.resolveUser = resolve })
   }
@@ -77,8 +93,15 @@ export class Runtime implements Loops {
       : `等待 dws 身份${this.status.problem ? `：${this.status.problem}` : ''}`
   }
 
+  /**
+   * Analysis goes through the plugin's own agent Session first, so the message is read by the full agent (its prompt,
+   * model and tools). If the Session cannot answer in time—or the agent runtime is unavailable—the plain LLM path keeps
+   * the promise that every message still becomes a todo.
+   */
   understand(input: MessageContext, signal: AbortSignal): Promise<Understood> {
-    return understandMessage(this.llm, { provider: this.config.provider, model: this.config.model }, input, signal)
+    const fallback = (): Promise<Understood> => understandMessage(this.llm, { provider: this.config.provider, model: this.config.model }, input, signal)
+    const understood = this.analyst.analyze(analysisPrompt(input)).then(raw => parseUnderstood(raw, input))
+    return abortable(understood, signal).catch(fallback)
   }
 
   async archive(understood: Understood, source: 'at' | 'self', note: string, signal: AbortSignal): Promise<void> {

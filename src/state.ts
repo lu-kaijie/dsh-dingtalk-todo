@@ -16,6 +16,8 @@ export interface RecentItem {
 export interface TodoState {
   /** @-mention event ids already handled. */
   atSeen: Record<string, true>
+  /** Message ids already handled, so the @我 and @所有人 streams never archive one message twice. */
+  msgSeen: Record<string, true>
   /** Last self-chat createTime already polled (DingTalk's `yyyy-MM-dd HH:mm:ss`). */
   selfCursor: string
   /** Self-chat message ids already handled. */
@@ -23,7 +25,7 @@ export interface TodoState {
   recent: RecentItem[]
 }
 
-export const emptyState = (): TodoState => ({ atSeen: {}, selfCursor: '', selfSeen: {}, recent: [] })
+export const emptyState = (): TodoState => ({ atSeen: {}, msgSeen: {}, selfCursor: '', selfSeen: {}, recent: [] })
 
 function prune(record: Record<string, true>, limit: number): Record<string, true> {
   const entries = Object.entries(record)

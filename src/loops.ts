@@ -31,6 +31,8 @@ export interface Loops {
 
 export interface MessageContext {
   source: 'at' | 'self'
+  /** A group message that @s everyone rather than the operator alone. */
+  all?: boolean
   sender: string
   time: string
   text: string
@@ -63,7 +65,7 @@ const UNDERSTAND_SYSTEM = `你是钉钉个人助理的分诊器。你要"理解"
 
 export function promptFor(input: MessageContext): string {
   const lines = [
-    `来源: ${input.source === 'self' ? '用户发给自己' : '群聊里 @我'}`,
+    `来源: ${input.source === 'self' ? '用户发给自己' : input.all ? '群聊里 @所有人（也算 @我）' : '群聊里 @我'}`,
     `发送人: ${input.sender}`,
     input.time ? `时间: ${input.time}` : '',
     input.quote ? `被引用的消息: ${input.quote}` : '',
@@ -95,7 +97,11 @@ export async function understand(llm: LlmRuntime, route: { provider: string; mod
   })) {
     if (chunk.type === 'text-delta') chunks.push(chunk.text)
   }
-  const raw = chunks.join('').trim()
+  return parseUnderstood(chunks.join('').trim(), input)
+}
+
+/** Reads the model's one-line JSON answer; an unusable answer falls back to the raw message so nothing is lost. */
+export function parseUnderstood(raw: string, input: MessageContext): Understood {
   const start = raw.indexOf('{')
   const end = raw.lastIndexOf('}')
   if (start >= 0 && end > start) {
@@ -111,6 +117,11 @@ export async function understand(llm: LlmRuntime, route: { provider: string; mod
     } catch { /* fall through to the safe fallback */ }
   }
   return { category: input.source === 'self' ? 'memo' : 'todo', title: summarize(input.text), detail: input.text }
+}
+
+/** The prompt an agent Session gets: the same instructions the plain LLM path uses, plus a no-tool reminder. */
+export function analysisPrompt(input: MessageContext): string {
+  return `${UNDERSTAND_SYSTEM}\n\n不要调用任何工具，直接给出一行 JSON。\n\n${promptFor(input)}`
 }
 
 /** Understand with one retry; on total failure the caller archives the raw message so nothing is dropped. */
@@ -141,6 +152,7 @@ function consumerRetry(previous: number | undefined, ranMs: number): number {
 
 const AtMentionEventSchema = z.object({
   event_id: z.string(),
+  event_type: z.string().optional(),
   message_id: z.string().optional(),
   conversation_id: z.string().optional(),
   content: z.string().default(''),
@@ -164,6 +176,14 @@ function quotedText(quoted: unknown): string {
 function forwardTexts(forward: unknown[] | undefined): string[] {
   if (!forward?.length) return []
   return forward.map(item => quotedText(item)).filter(text => text.length > 0)
+}
+
+/** Group messages that reach the operator through @所有人 instead of a personal @. */
+const ALL_MENTION = /@所有人|@全体成员|@all\b/i
+
+/** Whether an event from the two streams is an @ of the operator: a personal @, or @所有人 in the all-members stream. */
+export function wantedMention(event: { event_type?: string; content: string }): boolean {
+  return event.event_type !== 'user_im_message_receive_group_all' || ALL_MENTION.test(event.content)
 }
 
 const NEARBY_LIMIT = 5
@@ -193,7 +213,7 @@ async function nearbyMessages(rt: Loops, conversationId: string | undefined, tim
 
 function atMentionNote(event: AtMentionEvent): string {
   const sender = event.sender || event.sender_open_dingtalk_id || '未知'
-  const parts = [`来自 ${sender} @我`]
+  const parts = [`来自 ${sender} ${event.event_type === 'user_im_message_receive_group_all' ? '@所有人' : '@我'}`]
   if (event.create_time) parts.push(`时间: ${event.create_time}`)
   const quote = quotedText(event.quoted_message)
   if (quote) parts.push(`引用: ${quote}`)
@@ -204,10 +224,17 @@ async function handleAtMention(rt: Loops, event: AtMentionEvent, signal: AbortSi
   const self = rt.user()
   if (event.sender_open_dingtalk_id && event.sender_open_dingtalk_id === self.openDingtalkId) return
   if (rt.state.atSeen[event.event_id]) return
+  const key = event.message_id ?? event.event_id
+  if (rt.state.msgSeen[key]) return
+  // The all-members stream carries every group message; only an actual @所有人 counts as an @ of the operator.
+  const all = event.event_type === 'user_im_message_receive_group_all'
+  if (!wantedMention(event)) return
   rt.state.atSeen = { ...rt.state.atSeen, [event.event_id]: true }
+  rt.state.msgSeen = { ...rt.state.msgSeen, [key]: true }
   rt.touch()
   const input: MessageContext = {
     source: 'at',
+    all,
     sender: event.sender || event.sender_open_dingtalk_id || '未知',
     time: event.create_time || '',
     text: event.content,
@@ -228,7 +255,7 @@ async function handleAtMention(rt: Loops, event: AtMentionEvent, signal: AbortSi
 
 async function consume(rt: Loops, signal: AbortSignal): Promise<void> {
   const self = rt.user()
-  const child = spawn(self.cli, ['event', 'consume', 'user_im_message_receive_at', '--flatten', '-f', 'ndjson'], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env } })
+  const child = spawn(self.cli, ['event', 'consume', 'user_im_message_receive_at', 'user_im_message_receive_group_all', '--flatten', '-f', 'ndjson'], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env } })
   const stdout = createInterface({ input: child.stdout! })
   const stderr = createInterface({ input: child.stderr! })
   let diagnostic = ''
@@ -242,7 +269,7 @@ async function consume(rt: Loops, signal: AbortSignal): Promise<void> {
     if (line.startsWith('[event] ready')) {
       ready = true
       clearTimeout(timeout)
-      rt.status.set('at', 'running', '正在监听 @我 的消息')
+      rt.status.set('at', 'running', '正在监听 @我 / @所有人 的消息')
     } else if (/warn|error|drop|fail/i.test(line)) {
       rt.status.set('at', 'error', line)
     }
