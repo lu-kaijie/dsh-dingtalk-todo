@@ -45,8 +45,7 @@ https://github.com/lu-kaijie/dsh-dingtalk-todo.git
 
 ## 状态面板
 
-- **Harness 侧边栏**：装好后侧边栏会出现「钉钉待办」图标，点开就是状态面板，显示钉钉身份、两个监听是运行中还是暂停（出错时给原因），以及最近 20 条归档；每 4 秒自动刷新。
-- **单独页面**：`http://<harness 地址>/dsh-dingtalk-todo` 是同一份只读数据，数据接口 `/dsh-dingtalk-todo/state.json`。
+装好后侧边栏会出现「钉钉待办」图标，点开就是状态面板：钉钉身份、两个监听是运行中还是暂停（出错时给原因）、最近 20 条归档，每 4 秒自动刷新。没有单独的网页页面；面板读的是只读数据接口 `/dsh-dingtalk-todo/state.json`。
 
 ## 开发
 

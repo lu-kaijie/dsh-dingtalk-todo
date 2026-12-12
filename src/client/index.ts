@@ -117,8 +117,7 @@ function Panel() {
         : React.createElement('div', { style: { color: 'var(--dsh-color-text-tertiary, #6b7280)', padding: '6px 0' } }, '还没有记录')),
     React.createElement('div', { style: { marginTop: 16, fontSize: 11, color: 'var(--dsh-color-text-tertiary, #6b7280)' } },
       snapshot ? 'dws：' + snapshot.program + ' · 状态目录：' + snapshot.stateDir : ''),
-    React.createElement('div', { style: { marginTop: 6, fontSize: 11, color: 'var(--dsh-color-text-tertiary, #6b7280)' } },
-      '单独页面：/dsh-dingtalk-todo'))
+    null)
 }
 
 function TodoIcon({ size }) {
