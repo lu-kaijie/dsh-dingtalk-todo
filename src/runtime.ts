@@ -1,15 +1,17 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
-import type { LlmRuntime } from '@deepseek-ai/dsh-llm'
 import { dws, program, resolveIdentity, type DingtalkUser } from './commands.ts'
 import type { TodoConfig } from './config.ts'
 import { Analyst } from './agent.ts'
-import { analysisPrompt, parseUnderstood, pollSelfChat, understand as understandMessage, watchMentions, type Loops, type MessageContext, type Understood } from './loops.ts'
+import { analysisPrompt, parseUnderstood, pollSelfChat, watchMentions, type Loops, type MessageContext, type Understood } from './loops.ts'
 import { pushRecent, Store, type RecentItem, type TodoState } from './state.ts'
 import { StatusBoard, type Snapshot } from './status.ts'
 import { PREFIX, PRIORITY, summarize } from './text.ts'
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/** One analysis turn, retried on failure: an agent hiccup must not silently hand the message to a weaker path. */
+const ANALYSIS_ATTEMPTS = 3
 
 /** Rejects as soon as `signal` aborts, so a stopped listener does not wait for an in-flight analysis. */
 function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -51,7 +53,6 @@ export class Runtime implements Loops {
   }
 
   get signal(): AbortSignal { return this.controller.signal }
-  get llm(): LlmRuntime { return this.ctx.llm }
   get program(): string { return program(this.config.cli) }
 
   async start(): Promise<void> {
@@ -94,14 +95,25 @@ export class Runtime implements Loops {
   }
 
   /**
-   * Analysis goes through the plugin's own agent Session first, so the message is read by the full agent (its prompt,
-   * model and tools). If the Session cannot answer in time—or the agent runtime is unavailable—the plain LLM path keeps
-   * the promise that every message still becomes a todo.
+   * Analysis always goes through the plugin's own agent Session, so the message is read by the full agent (its prompt,
+   * model and tools). A failed or timed-out turn is retried; when every retry fails the caller archives the raw text, so
+   * nothing is dropped and no second, weaker model is consulted.
    */
-  understand(input: MessageContext, signal: AbortSignal): Promise<Understood> {
-    const fallback = (): Promise<Understood> => understandMessage(this.llm, { provider: this.config.provider, model: this.config.model }, input, signal)
-    const understood = this.analyst.analyze(analysisPrompt(input)).then(raw => parseUnderstood(raw, input))
-    return abortable(understood, signal).catch(fallback)
+  async understand(input: MessageContext, signal: AbortSignal): Promise<Understood> {
+    const prompt = analysisPrompt(input)
+    let lastError: unknown
+    for (let attempt = 1; attempt <= ANALYSIS_ATTEMPTS; attempt += 1) {
+      try {
+        const raw = await abortable(this.analyst.analyze(prompt), signal)
+        return parseUnderstood(raw, input)
+      } catch (error) {
+        lastError = error
+        if (signal.aborted) break
+        this.status.set(input.source, 'running', `agent 分析失败，第 ${attempt} 次重试`)
+        if (attempt < ANALYSIS_ATTEMPTS) await delay(attempt * 1000, undefined, { signal }).catch(() => {})
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error(String(lastError))
   }
 
   async archive(understood: Understood, source: 'at' | 'self', note: string, signal: AbortSignal): Promise<void> {

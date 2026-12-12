@@ -18,7 +18,7 @@ https://github.com/lu-kaijie/dsh-dingtalk-todo.git
 ## 需要什么
 
 - 本机已安装并**登录钉钉个人身份**的 [`dws`](https://www.npmjs.com/package/dws) CLI（插件启动时会用 `dws contact get-self` 检查；没登录会在状态页显示原因，登录后 15 秒内自动恢复）。
-- 一条可用的 agent 路由：分析会复用（或自动开一个）会话 `dsh-dingtalk-todo:analysis`，该会话用默认模型/权限；agent 不可用时自动回退 `ctx.llm`（默认 `deepseek-account` / `deepseek-flash`）。
+- 一条可用的 agent 路由：分析**只**走插件自己的会话 `dsh-dingtalk-todo:analysis`（默认模型/权限）。这一轮失败会重试（最多 3 次、退避 1 秒/2 秒），全都失败就把原文归档，不会换成另一个模型再猜一次。
 
 ## 配置
 
@@ -31,13 +31,11 @@ https://github.com/lu-kaijie/dsh-dingtalk-todo.git
 | `listenAtMentions` | `true` | 监听群里 @我 的消息（实时事件流，含 @所有人） |
 | `watchSelfChat` | `true` | 监听发给我自己的消息（30 秒轮询） |
 | `pollSeconds` | `30` | self-chat 轮询间隔（5–3600） |
-| `provider` | `deepseek-account` | LLM 路由提供商 |
-| `model` | `deepseek-flash` | LLM 模型 |
 
 ## 行为
 
 1. 接收 @我（含 @所有人）和发给自己 的消息；同一条消息经多个事件到达时按 `message_id` 去重，事件 ID 也去重。
-2. 把消息文本、**引用链**（本条回复的原文，一路往上递归，合并转发也展开）和群里前后各 5 条消息一起交给 agent 分析会话，产出 `{category, title, description}`；agent 可调用工具查证，最终以一行 JSON 收尾；agent 失败或超时则回退 `ctx.llm`。
+2. 把消息文本、**引用链**（本条回复的原文，一路往上递归，合并转发也展开）和群里前后各 5 条消息一起交给 agent 分析会话，产出 `{category, title, description}`；agent 可调用工具查证，最终以一行 JSON 收尾。上下文与本条对不上号时，提示词要求直接忽略（不据此改标题、不把别人的事安到这条消息上）。分析失败会重试 3 次，仍失败就归档原文，不回退到更弱的路径。
 3. 三类都处理：待办 → `dws todo task create`（标题带 `【待办】` 前缀，优先级 30），通知 → 优先级 20，备忘 → 优先级 10；正文写进任务评论。
 4. 每次结果记到状态页「最近几条」，失败会保留错误原因。
 

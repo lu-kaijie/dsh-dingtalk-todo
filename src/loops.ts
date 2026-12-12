@@ -6,7 +6,6 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { LlmRuntime } from '@deepseek-ai/dsh-llm'
 import { z } from 'zod'
 import { dws, type DingtalkUser } from './commands.ts'
 import type { TodoConfig } from './config.ts'
@@ -17,7 +16,6 @@ import { PREFIX, PRIORITY, summarize, type Category } from './text.ts'
 /** What the listeners need from the runtime; keeps this module free of a runtime import cycle. */
 export interface Loops {
   readonly config: TodoConfig
-  readonly llm: LlmRuntime
   readonly signal: AbortSignal
   readonly status: StatusBoard
   readonly state: TodoState
@@ -61,7 +59,8 @@ const UNDERSTAND_SYSTEM = `你是钉钉个人助理的分诊器。你要"理解"
 规则：
 - title 不带【】前缀，也不写"待办/通知/备忘"字样。
 - 消息没有文字（图片/文件）时，按上下文写标题，如"收到一张图片：<描述>"。
-- 引用链是本条回复的原文（一路往上，可能含合并转发的多条），连同附近几条消息都只是上下文：与本条无关（闲聊、别人的事、对不上号）就忽略，绝不把无关内容写进标题或描述。
+- 引用链是本条回复的原文（一路往上，可能含合并转发的多条），附近几条消息是同一会话里本条前后的内容：两者都只是上下文。
+- 上下文与本条对不上号时（闲聊、别人的事、时间对不上、明显不是这件事），**当作不存在**：不要据此改写标题，不要把其中的任务安到本条头上，也不要凭空补充背景。
 - 按语义判断，不要依赖关键词。`
 
 export function promptFor(input: MessageContext): string {
@@ -82,24 +81,6 @@ const UnderstoodSchema = z.object({
   title: z.string(),
   description: z.string().optional(),
 })
-
-/** One LLM pass: understand the message and produce a category, a concrete todo title and its background. */
-export async function understand(llm: LlmRuntime, route: { provider: string; model: string }, input: MessageContext, signal: AbortSignal): Promise<Understood> {
-  const resolved = await llm.resolveCallConfig({ provider: route.provider, model: route.model })
-  const chunks: string[] = []
-  for await (const chunk of llm.stream({
-    provider: resolved.provider,
-    model: resolved.model,
-    temperature: 0,
-    maxTokens: 400,
-    system: UNDERSTAND_SYSTEM,
-    signal,
-    messages: [{ role: 'user', content: [{ type: 'text', text: promptFor(input) }] }],
-  })) {
-    if (chunk.type === 'text-delta') chunks.push(chunk.text)
-  }
-  return parseUnderstood(chunks.join('').trim(), input)
-}
 
 /** Reads the model's one-line JSON answer; an unusable answer falls back to the raw message so nothing is lost. */
 /** Parses the last balanced {...} in the text, so tool chatter or a preamble around the JSON is tolerated. */
@@ -140,9 +121,9 @@ export function analysisPrompt(input: MessageContext): string {
   return `${UNDERSTAND_SYSTEM}\n\n你可以按需使用工具查证或补信息；查完必须用一行 JSON 收尾，不要解释、不要代码块。\n\n${promptFor(input)}`
 }
 
-/** Understand with one retry; on total failure the caller archives the raw message so nothing is dropped. */
+/** One analysis call; the runtime owns the retry policy so a failure never silently downgrades to another model. */
 async function attempt(rt: Loops, input: MessageContext, signal: AbortSignal): Promise<Understood> {
-  return rt.understand(input, signal).catch(() => rt.understand(input, signal))
+  return rt.understand(input, signal)
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))

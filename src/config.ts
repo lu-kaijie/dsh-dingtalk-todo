@@ -17,10 +17,6 @@ export const Config = s.object({
     .description('Poll the messages you send to yourself and pass them through the same understanding.'),
   pollSeconds: s.number().min(5).max(3600).step(1).default(30)
     .description('Self-chat polling interval, in seconds.'),
-  provider: s.string().default('deepseek-account')
-    .description('LLM provider used to understand and categorize each message.'),
-  model: s.string().default('deepseek-flash')
-    .description('LLM model used to understand and categorize each message.'),
-}).description('Listens to your DingTalk @-mentions and the messages you send yourself, asks an LLM what each message asks of you, and archives it into a private DingTalk todo.')
+}).description('Listens to your DingTalk @-mentions and the messages you send yourself, asks its own agent Session what each message asks of you, and archives it into a private DingTalk todo.')
 
 export type TodoConfig = ReturnType<typeof Config>

@@ -5,7 +5,7 @@ import { Runtime } from './runtime.ts'
 import { registerStatusPage } from './web.ts'
 
 export const name = 'dsh-dingtalk-todo'
-export const inject = ['llm', 'webServer']
+export const inject = ['webServer']
 export { Config }
 export type { TodoConfig } from './config.ts'
 
