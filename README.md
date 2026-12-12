@@ -2,7 +2,18 @@
 
 一个最小的 [DeepSeek Harness](https://deepseek.com/harness) 插件：监听你的钉钉消息（@我、@所有人、发给自己），用 **DSH 的 agent 分析能力**分成 **待办 / 通知 / 备忘** 三类，再把「待办」建成**钉钉待办**（`dws todo task create` + 评论）。
 
-它只做这一件事，不碰 GitHub、飞书、Ticket、Router，也没有侧栏。插件自带一个只读小状态页。
+它只做这一件事，不碰 GitHub、飞书、Ticket、Router。侧边栏会多一个「钉钉待办」状态面板。
+
+## 安装
+
+在 Harness 里「插件 → 添加插件」输入下面任一项，安装后**重启 Harness**：
+
+```text
+github:lu-kaijie/dsh-dingtalk-todo
+https://github.com/lu-kaijie/dsh-dingtalk-todo.git
+```
+
+`lib/` 已随仓库提交（GitHub 安装不会执行构建），所以装完重启就能用；本地改动则填 `file:/绝对路径`。
 
 ## 需要什么
 
