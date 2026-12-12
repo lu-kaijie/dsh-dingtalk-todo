@@ -37,7 +37,7 @@ https://github.com/lu-kaijie/dsh-dingtalk-todo.git
 ## 行为
 
 1. 接收 @我（含 @所有人）和发给自己 的消息；同一条消息经多个事件到达时按 `message_id` 去重，事件 ID 也去重。
-2. 把消息文本（连同群里附近几条消息作上下文）交给 agent 分析会话，产出 `{category, title, description}`；agent 失败或超时则回退 `ctx.llm`。
+2. 把消息文本、**引用链**（本条回复的原文，一路往上递归，合并转发也展开）和群里前后各 5 条消息一起交给 agent 分析会话，产出 `{category, title, description}`；agent 可调用工具查证，最终以一行 JSON 收尾；agent 失败或超时则回退 `ctx.llm`。
 3. 三类都处理：待办 → `dws todo task create`（标题带 `【待办】` 前缀，优先级 30），通知 → 优先级 20，备忘 → 优先级 10；正文写进任务评论。
 4. 每次结果记到状态页「最近几条」，失败会保留错误原因。
 

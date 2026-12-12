@@ -36,7 +36,8 @@ export interface MessageContext {
   sender: string
   time: string
   text: string
-  quote?: string
+  /** The quoted message plus everything it in turn quotes, oldest first. */
+  quoteChain?: string[]
   forward?: string[]
   /** Messages around this one, chronological; the model ignores the ones that are irrelevant. */
   nearby?: string[]
@@ -60,7 +61,7 @@ const UNDERSTAND_SYSTEM = `你是钉钉个人助理的分诊器。你要"理解"
 规则：
 - title 不带【】前缀，也不写"待办/通知/备忘"字样。
 - 消息没有文字（图片/文件）时，按上下文写标题，如"收到一张图片：<描述>"。
-- 附近几条消息只是参考上下文；与本条无关（闲聊、别人的事、对不上号）就忽略，绝不把无关内容写进标题或描述。
+- 引用链是本条回复的原文（一路往上，可能含合并转发的多条），连同附近几条消息都只是上下文：与本条无关（闲聊、别人的事、对不上号）就忽略，绝不把无关内容写进标题或描述。
 - 按语义判断，不要依赖关键词。`
 
 export function promptFor(input: MessageContext): string {
@@ -68,7 +69,7 @@ export function promptFor(input: MessageContext): string {
     `来源: ${input.source === 'self' ? '用户发给自己' : input.all ? '群聊里 @所有人（也算 @我）' : '群聊里 @我'}`,
     `发送人: ${input.sender}`,
     input.time ? `时间: ${input.time}` : '',
-    input.quote ? `被引用的消息: ${input.quote}` : '',
+    input.quoteChain?.length ? `引用链（本条回复的原文，一路往上，可能含合并转发的多条）:\n${input.quoteChain.map((line, index) => `${index + 1}. ${line}`).join('\n')}` : '',
     input.forward?.length ? `转发的消息:\n${input.forward.map((line, index) => `${index + 1}. ${line}`).join('\n')}` : '',
     input.nearby?.length ? `附近几条消息（仅作上下文，无关则忽略）:\n${input.nearby.map((line, index) => `${index + 1}. ${line}`).join('\n')}` : '',
     `正文: ${input.text || '(无文字内容)'}`,
@@ -101,12 +102,27 @@ export async function understand(llm: LlmRuntime, route: { provider: string; mod
 }
 
 /** Reads the model's one-line JSON answer; an unusable answer falls back to the raw message so nothing is lost. */
+/** Parses the last balanced {...} in the text, so tool chatter or a preamble around the JSON is tolerated. */
+function lastJsonObject(raw: string): string | undefined {
+  for (let end = raw.lastIndexOf('}'); end > 0; end = raw.lastIndexOf('}', end - 1)) {
+    let depth = 0
+    for (let start = end; start >= 0; start -= 1) {
+      const char = raw[start]
+      if (char === '}') depth += 1
+      else if (char === '{') {
+        depth -= 1
+        if (depth === 0) return raw.slice(start, end + 1)
+      }
+    }
+  }
+  return undefined
+}
+
 export function parseUnderstood(raw: string, input: MessageContext): Understood {
-  const start = raw.indexOf('{')
-  const end = raw.lastIndexOf('}')
-  if (start >= 0 && end > start) {
+  const candidate = lastJsonObject(raw)
+  if (candidate) {
     try {
-      const parsed = UnderstoodSchema.safeParse(JSON.parse(raw.slice(start, end + 1)))
+      const parsed = UnderstoodSchema.safeParse(JSON.parse(candidate))
       if (parsed.success) {
         return {
           category: parsed.data.category,
@@ -121,7 +137,7 @@ export function parseUnderstood(raw: string, input: MessageContext): Understood 
 
 /** The prompt an agent Session gets: the same instructions the plain LLM path uses, plus a no-tool reminder. */
 export function analysisPrompt(input: MessageContext): string {
-  return `${UNDERSTAND_SYSTEM}\n\n不要调用任何工具，直接给出一行 JSON。\n\n${promptFor(input)}`
+  return `${UNDERSTAND_SYSTEM}\n\n你可以按需使用工具查证或补信息；查完必须用一行 JSON 收尾，不要解释、不要代码块。\n\n${promptFor(input)}`
 }
 
 /** Understand with one retry; on total failure the caller archives the raw message so nothing is dropped. */
@@ -166,11 +182,44 @@ type AtMentionEvent = z.infer<typeof AtMentionEventSchema>
 
 function quotedText(quoted: unknown): string {
   if (typeof quoted === 'string') return quoted
-  if (quoted && typeof quoted === 'object' && 'content' in quoted) {
-    const content = (quoted as { content: unknown }).content
-    return typeof content === 'string' ? content : ''
+  if (quoted && typeof quoted === 'object') {
+    const record = quoted as Record<string, unknown>
+    for (const key of ['content', 'text', 'title', 'description']) {
+      const value = record[key]
+      if (typeof value === 'string' && value.trim()) return value.trim()
+    }
   }
   return ''
+}
+
+const QUOTE_KEYS = ['quotedMessage', 'quoted_message', 'quoted', 'replyMessage', 'reply_message', 'referenceMessage', 'reference', 'content', 'text', 'body', 'data']
+const FORWARD_KEYS = ['forwardMessages', 'forward_messages', 'messages', 'items', 'list']
+
+/** Walks the quoted-message chain (and merged-forward payloads) so the model sees what the reply is about. */
+export function quoteChainOf(quoted: unknown, depth = 0, seen = new WeakSet<object>(), out: string[] = []): string[] {
+  if (!quoted || depth > 5 || out.length >= 20) return out
+  if (typeof quoted === 'string') { const text = quoted.trim(); if (text) out.push(text.slice(0, 400)); return out }
+  if (typeof quoted !== 'object') return out
+  if (seen.has(quoted)) return out
+  seen.add(quoted)
+  const record = quoted as Record<string, unknown>
+  const text = quotedText(record)
+  if (text) {
+    const sender = [record.sender, record.senderName, record.sender_name].find(value => typeof value === 'string' && value.trim()) as string | undefined
+    const time = [record.createTime, record.create_time].find(value => typeof value === 'string' && value.trim()) as string | undefined
+    const head = [time, sender].filter(Boolean).join(' ')
+    const line = head ? `${head}：${text}` : text
+    if (!out.includes(line)) out.push(line.slice(0, 400))
+  }
+  for (const key of FORWARD_KEYS) {
+    const nested = record[key]
+    if (Array.isArray(nested)) for (const item of nested) quoteChainOf(item, depth + 1, seen, out)
+  }
+  for (const key of QUOTE_KEYS) {
+    const nested = record[key]
+    if (nested && typeof nested === 'object') quoteChainOf(nested, depth + 1, seen, out)
+  }
+  return out
 }
 
 function forwardTexts(forward: unknown[] | undefined): string[] {
@@ -238,7 +287,7 @@ async function handleAtMention(rt: Loops, event: AtMentionEvent, signal: AbortSi
     sender: event.sender || event.sender_open_dingtalk_id || '未知',
     time: event.create_time || '',
     text: event.content,
-    quote: quotedText(event.quoted_message),
+    quoteChain: quoteChainOf(event.quoted_message),
     forward: forwardTexts(event.forward_messages),
     nearby: await nearbyMessages(rt, event.conversation_id, event.create_time, event.message_id),
   }
@@ -347,13 +396,14 @@ function nowLocal(): string {
   return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}:${get('second')}`
 }
 
-async function handleSelfMessage(rt: Loops, message: z.infer<typeof SelfMessageSchema>, signal: AbortSignal, nearby: string[] = []): Promise<void> {
+async function handleSelfMessage(rt: Loops, message: z.infer<typeof SelfMessageSchema>, signal: AbortSignal, nearby: string[] = [], quoteChain: string[] = []): Promise<void> {
   const input: MessageContext = {
     source: 'self',
     sender: '我',
     time: message.createTime || '',
     text: message.content || '',
     nearby,
+    quoteChain,
   }
   let understood: Understood
   try {
@@ -388,7 +438,7 @@ async function pollOnce(rt: Loops, signal: AbortSignal): Promise<void> {
           : []
       }).reverse().slice(0, 6)
       try {
-        await handleSelfMessage(rt, parsed.data, signal, nearby)
+        await handleSelfMessage(rt, parsed.data, signal, nearby, quoteChainOf(raw))
       } catch (error) {
         rt.status.set('self', 'error', messageOf(error))
       }
