@@ -1,4 +1,5 @@
-# Bundle patch: one host-side plugin entry, no client half.
+# Bundle patch: one host-side plugin entry. The browser half is served from
+# lib/client.js and registers the sidebar panel and its main view.
 # Its configuration (the dws path, the two listeners, the LLM route) is edited in
 # Settings → Plugins, which writes the live values back into this profile patch.
 - insert:

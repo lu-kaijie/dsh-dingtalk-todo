@@ -32,17 +32,16 @@
 
 消息被当成**待办/通知/备忘**，不会自动回复、不会被当成任务执行。
 
-## 状态页
+## 状态面板
 
-`http://<harness 地址>/dsh-dingtalk-todo`
-
-只读，显示钉钉身份、dws 路径、两个监听是运行中还是暂停（出错时给原因），以及最近 20 条归档记录。数据接口是 `/dsh-dingtalk-todo/state.json`。
+- **Harness 侧边栏**：装好后侧边栏会出现「钉钉待办」图标，点开就是状态面板，显示钉钉身份、两个监听是运行中还是暂停（出错时给原因），以及最近 20 条归档；每 4 秒自动刷新。
+- **单独页面**：`http://<harness 地址>/dsh-dingtalk-todo` 是同一份只读数据，数据接口 `/dsh-dingtalk-todo/state.json`。
 
 ## 开发
 
 ```bash
 npm install
-./node_modules/.bin/tsdown   # 生成 lib/（必须提交进 git：npm 从 GitHub 安装时不构建）
+./node_modules/.bin/tsdown   # 生成 lib/index.js + lib/client.js（必须提交进 git：npm 从 GitHub 安装时不构建）
 npx tsc --noEmit             # 类型检查
 ```
 
