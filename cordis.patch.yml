@@ -1,0 +1,6 @@
+# Bundle patch: one host-side plugin entry, no client half.
+# Its configuration (the dws path, the two listeners, the LLM route) is edited in
+# Settings → Plugins, which writes the live values back into this profile patch.
+- insert:
+    - id: dsh-dingtalk-todo
+      name: dsh-dingtalk-todo
