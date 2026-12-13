@@ -18,7 +18,9 @@ export const Config = s.object({
   pollSeconds: s.number().min(5).max(3600).step(1).default(30)
     .description('Self-chat polling interval, in seconds.'),
   ignoreSenders: s.array(s.string()).default([])
-    .description('Senders to ignore completely, matched against the sender name on each message (for example a monitoring bot). Leave empty to accept everyone.'),
+    .description('Senders to ignore completely, matched against the sender name on each message. Leave empty to accept everyone.'),
+  ignoreBots: s.boolean().default(true)
+    .description('Ignore any sender that the platform lists as a bot account, so monitoring and alert bots never create a todo.'),
 }).description('Listens to your DingTalk @-mentions and the messages you send yourself, asks its own agent Session what each message asks of you, and archives it into a private DingTalk todo.')
 
 export type TodoConfig = ReturnType<typeof Config>

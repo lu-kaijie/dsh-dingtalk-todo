@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { dws, type DingtalkUser } from './commands.ts'
+import { dws, resolveBots, type DingtalkUser } from './commands.ts'
 import type { TodoConfig } from './config.ts'
 import type { StatusBoard } from './status.ts'
 import type { TodoState } from './state.ts'
@@ -221,6 +221,29 @@ export function ignoredSender(senders: readonly string[], sender: string): boole
   })
 }
 
+/** Whether any bot with that name is the sender: exact, or the sender carries the bot name with a suffix. */
+export function botMatch(sender: string, bots: readonly { name: string }[]): boolean {
+  const value = sender.trim()
+  if (!value) return false
+  return bots.some(bot => {
+    const name = bot.name.trim()
+    return name.length > 0 && (value === name || value.includes(name))
+  })
+}
+
+/** Classifies a sender as a bot once per name (cached in the state file); lookup failures keep the message. */
+async function botSender(rt: Loops, sender: string): Promise<boolean> {
+  if (!rt.config.ignoreBots || !sender.trim()) return false
+  const cached = rt.state.bots[sender]
+  if (cached !== undefined) return cached
+  let isBot = false
+  try { isBot = botMatch(sender, await resolveBots(rt.program, sender, rt.signal)) }
+  catch { return false }
+  rt.state.bots = { ...rt.state.bots, [sender]: isBot }
+  rt.touch()
+  return isBot
+}
+
 /** Whether an event from the two streams is an @ of the operator: a personal @, or @所有人 in the all-members stream. */
 export function wantedMention(event: { event_type?: string; content: string }): boolean {
   return event.event_type !== 'user_im_message_receive_group_all' || ALL_MENTION.test(event.content)
@@ -270,6 +293,7 @@ async function handleAtMention(rt: Loops, event: AtMentionEvent, signal: AbortSi
   const all = event.event_type === 'user_im_message_receive_group_all'
   if (!wantedMention(event)) return
   if (ignoredSender(rt.config.ignoreSenders, event.sender ?? event.sender_open_dingtalk_id ?? '')) return
+  if (await botSender(rt, event.sender ?? '')) return
   rt.state.atSeen = { ...rt.state.atSeen, [event.event_id]: true }
   rt.state.msgSeen = { ...rt.state.msgSeen, [key]: true }
   rt.touch()

@@ -8,6 +8,7 @@ declare const Config: s<Schemastery.ObjectS<NoInfer<{
   watchSelfChat: s<boolean, boolean, "defined">;
   pollSeconds: s<number, number, "defined">;
   ignoreSenders: s<string[], string[], "defined">;
+  ignoreBots: s<boolean, boolean, "defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
   stateDir: s<string, string, "defined">;
   cli: s<string, string, "defined">;
@@ -15,6 +16,7 @@ declare const Config: s<Schemastery.ObjectS<NoInfer<{
   watchSelfChat: s<boolean, boolean, "defined">;
   pollSeconds: s<number, number, "defined">;
   ignoreSenders: s<string[], string[], "defined">;
+  ignoreBots: s<boolean, boolean, "defined">;
 }>>, "plain">;
 type TodoConfig = ReturnType<typeof Config>;
 declare const name = "dsh-dingtalk-todo";

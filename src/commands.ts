@@ -89,6 +89,23 @@ export async function resolveIdentity(cli: string, signal?: AbortSignal): Promis
   }
 }
 
+/** A DingTalk bot account that can talk to the operator. */
+export interface Bot { name: string; openDingtalkId: string }
+
+/**
+ * Looks up bots by name. Finding the sender among the platform's bot accounts is how the plugin tells an app account
+ * (a monitoring or alert bot) apart from a person, without keeping a hand-maintained list.
+ */
+export async function resolveBots(cli: string, query: string, signal?: AbortSignal): Promise<Bot[]> {
+  const value = await dws<{ result?: { bots?: { name?: string; botOpenDingTalkId?: string; openDingTalkId?: string }[] } }>(
+    cli, ['chat', 'bot', 'find', '--query', query], signal)
+  return (value.result?.bots ?? []).flatMap(bot => {
+    const name = typeof bot.name === 'string' ? bot.name.trim() : ''
+    const openDingtalkId = bot.botOpenDingTalkId ?? bot.openDingTalkId ?? ''
+    return name ? [{ name, openDingtalkId }] : []
+  })
+}
+
 /** Runs a `dws` subcommand as the operator's own account and parses its JSON output. */
 export async function dws<T>(cli: string, args: string[], signal?: AbortSignal): Promise<T> {
   const output = await exec(cli, [...args, '--format', 'json'], signal)
