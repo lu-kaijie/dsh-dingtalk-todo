@@ -85,7 +85,7 @@ export async function resolveIdentity(cli: string, signal?: AbortSignal): Promis
     cli,
     userId: profile.userId,
     openDingtalkId: profile.openDingTalkId,
-    name: profile.orgMasterDisplayName || profile.orgUserName || profile.userId,
+    name: profile.orgUserName || profile.orgMasterDisplayName || profile.userId,
   }
 }
 
