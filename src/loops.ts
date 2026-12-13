@@ -211,6 +211,16 @@ function forwardTexts(forward: unknown[] | undefined): string[] {
 /** Group messages that reach the operator through @所有人 instead of a personal @. */
 const ALL_MENTION = /@所有人|@全体成员|@all\b/i
 
+/** Whether the configured ignore list covers this sender: exact match, or the sender name contains an entry. */
+export function ignoredSender(senders: readonly string[], sender: string): boolean {
+  const value = sender.trim().toLowerCase()
+  if (!value) return false
+  return senders.some(item => {
+    const name = item.trim().toLowerCase()
+    return name.length > 0 && (value === name || value.includes(name))
+  })
+}
+
 /** Whether an event from the two streams is an @ of the operator: a personal @, or @所有人 in the all-members stream. */
 export function wantedMention(event: { event_type?: string; content: string }): boolean {
   return event.event_type !== 'user_im_message_receive_group_all' || ALL_MENTION.test(event.content)
@@ -259,6 +269,7 @@ async function handleAtMention(rt: Loops, event: AtMentionEvent, signal: AbortSi
   // The all-members stream carries every group message; only an actual @所有人 counts as an @ of the operator.
   const all = event.event_type === 'user_im_message_receive_group_all'
   if (!wantedMention(event)) return
+  if (ignoredSender(rt.config.ignoreSenders, event.sender ?? event.sender_open_dingtalk_id ?? '')) return
   rt.state.atSeen = { ...rt.state.atSeen, [event.event_id]: true }
   rt.state.msgSeen = { ...rt.state.msgSeen, [key]: true }
   rt.touch()
