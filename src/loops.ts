@@ -231,9 +231,25 @@ export function botMatch(sender: string, bots: readonly { name: string }[]): boo
   })
 }
 
+/** Whether the sender name contains a fragment that marks a bot or system account. */
+export function nameLooksLikeBot(sender: string, patterns: readonly string[]): boolean {
+  const value = sender.trim().toLowerCase()
+  if (!value) return false
+  return patterns.some(pattern => {
+    const fragment = pattern.trim().toLowerCase()
+    return fragment.length > 0 && value.includes(fragment)
+  })
+}
+
 /** Classifies a sender as a bot once per name (cached in the state file); lookup failures keep the message. */
 async function botSender(rt: Loops, sender: string): Promise<boolean> {
   if (!rt.config.ignoreBots || !sender.trim()) return false
+  if (ignoredSender(rt.config.allowSenders, sender)) return false
+  if (nameLooksLikeBot(sender, rt.config.ignoreNamePatterns)) {
+    rt.state.bots = { ...rt.state.bots, [sender]: true }
+    rt.touch()
+    return true
+  }
   const cached = rt.state.bots[sender]
   if (cached !== undefined) return cached
   let isBot = false
