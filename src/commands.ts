@@ -106,6 +106,16 @@ export async function resolveBots(cli: string, query: string, signal?: AbortSign
   })
 }
 
+/**
+ * Lists the bots installed in one group. Group membership is the accurate source for senders the global bot search does
+ * not index: a system notification account such as 系统发布通知 shows up here but not in `chat bot find`.
+ */
+export async function resolveGroupBots(cli: string, conversationId: string, signal?: AbortSignal): Promise<string[]> {
+  if (!conversationId.trim()) return []
+  const value = await dws<{ bots?: { name?: string }[] }>(cli, ['chat', '+chat-bots', '--group', conversationId], signal)
+  return (value.bots ?? []).flatMap(bot => typeof bot.name === 'string' && bot.name.trim() ? [bot.name.trim()] : [])
+}
+
 /** Runs a `dws` subcommand as the operator's own account and parses its JSON output. */
 export async function dws<T>(cli: string, args: string[], signal?: AbortSignal): Promise<T> {
   const output = await exec(cli, [...args, '--format', 'json'], signal)

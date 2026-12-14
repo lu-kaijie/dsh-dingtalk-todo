@@ -24,10 +24,12 @@ export interface TodoState {
   selfSeen: Record<string, true>
   /** Senders already classified as bots (true) or people (false), so each name is looked up once. */
   bots: Record<string, boolean>
+  /** Bot names per group (open conversation id), so a group's bot list is fetched once. */
+  groupBots: Record<string, string[]>
   recent: RecentItem[]
 }
 
-export const emptyState = (): TodoState => ({ atSeen: {}, msgSeen: {}, selfCursor: '', selfSeen: {}, bots: {}, recent: [] })
+export const emptyState = (): TodoState => ({ atSeen: {}, msgSeen: {}, selfCursor: '', selfSeen: {}, bots: {}, groupBots: {}, recent: [] })
 
 function prune(record: Record<string, true>, limit: number): Record<string, true> {
   const entries = Object.entries(record)

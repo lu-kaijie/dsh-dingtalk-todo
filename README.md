@@ -32,7 +32,7 @@ https://github.com/lu-kaijie/dsh-dingtalk-todo.git
 | `watchSelfChat` | `true` | 监听发给我自己的消息（30 秒轮询） |
 | `pollSeconds` | `30` | self-chat 轮询间隔（5–3600） |
 | `ignoreSenders` | `[]` | 额外忽略的发送人，按名字匹配；留空则不过滤 |
-| `ignoreBots` | `true` | 自动忽略机器人/系统账号：先按名字片段判断，再查平台机器人库（结果缓存） |
+| `ignoreBots` | `true` | 自动忽略机器人/系统账号：先按名字片段判断，再按群机器人列表、平台机器人库判断（结果缓存） |
 | `ignoreNamePatterns` | `["系统","机器人","助手","播报","告警"]` | 名字里含这些片段的发送人一律忽略（覆盖平台机器人库查不到的系统号） |
 | `allowSenders` | `[]` | 永远当成人处理的例外名单，优先于机器人判断 |
 

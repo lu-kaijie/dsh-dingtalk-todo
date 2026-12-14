@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { dws, resolveBots, type DingtalkUser } from './commands.ts'
+import { dws, resolveBots, resolveGroupBots, type DingtalkUser } from './commands.ts'
 import type { TodoConfig } from './config.ts'
 import type { StatusBoard } from './status.ts'
 import type { TodoState } from './state.ts'
@@ -241,14 +241,35 @@ export function nameLooksLikeBot(sender: string, patterns: readonly string[]): b
   })
 }
 
+/** The bot names of one group, fetched once per conversation and cached in the state file. */
+async function groupBotNames(rt: Loops, conversationId: string): Promise<string[]> {
+  if (!conversationId.trim()) return []
+  const cached = rt.state.groupBots[conversationId]
+  if (cached) return cached
+  let names: string[] = []
+  try { names = await resolveGroupBots(rt.program, conversationId, rt.signal) }
+  catch { return [] }
+  rt.state.groupBots = { ...rt.state.groupBots, [conversationId]: names }
+  rt.touch()
+  return names
+}
+
 /** Classifies a sender as a bot once per name (cached in the state file); lookup failures keep the message. */
-async function botSender(rt: Loops, sender: string): Promise<boolean> {
+async function botSender(rt: Loops, sender: string, conversationId?: string): Promise<boolean> {
   if (!rt.config.ignoreBots || !sender.trim()) return false
   if (ignoredSender(rt.config.allowSenders, sender)) return false
   if (nameLooksLikeBot(sender, rt.config.ignoreNamePatterns)) {
     rt.state.bots = { ...rt.state.bots, [sender]: true }
     rt.touch()
     return true
+  }
+  if (conversationId) {
+    const groupBots = await groupBotNames(rt, conversationId)
+    if (botMatch(sender, groupBots.map(name => ({ name })))) {
+      rt.state.bots = { ...rt.state.bots, [sender]: true }
+      rt.touch()
+      return true
+    }
   }
   const cached = rt.state.bots[sender]
   if (cached !== undefined) return cached
@@ -309,7 +330,7 @@ async function handleAtMention(rt: Loops, event: AtMentionEvent, signal: AbortSi
   const all = event.event_type === 'user_im_message_receive_group_all'
   if (!wantedMention(event)) return
   if (ignoredSender(rt.config.ignoreSenders, event.sender ?? event.sender_open_dingtalk_id ?? '')) return
-  if (await botSender(rt, event.sender ?? '')) return
+  if (await botSender(rt, event.sender ?? '', event.conversation_id)) return
   rt.state.atSeen = { ...rt.state.atSeen, [event.event_id]: true }
   rt.state.msgSeen = { ...rt.state.msgSeen, [key]: true }
   rt.touch()
