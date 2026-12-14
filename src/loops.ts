@@ -25,6 +25,8 @@ export interface Loops {
   user(): DingtalkUser
   understand(input: MessageContext, signal: AbortSignal): Promise<Understood>
   archive(understood: Understood, source: 'at' | 'self', note: string, signal: AbortSignal): Promise<void>
+  /** Records an unrelated message on the panel without creating a todo. */
+  skip(understood: Understood, source: 'at' | 'self', note: string): void
 }
 
 export interface MessageContext {
@@ -42,19 +44,30 @@ export interface MessageContext {
 }
 
 export interface Understood {
+  /** Whether the message actually concerns the operator; an unrelated broadcast creates no todo. */
+  relevant: boolean
   category: Category
   title: string
   detail: string
+  reason?: string
 }
 
-const UNDERSTAND_SYSTEM = `你是钉钉个人助理的分诊器。你要"理解"一条钉钉消息到底要用户干什么，再把它归入三类之一。
+const UNDERSTAND_SYSTEM = `你是钉钉个人助理的分诊器。先判断这条消息与用户本人有没有关系，再判断要用户干什么。
 
+相关性（relevant）：
+- true：明确点名要求用户本人处理、答复、确认、准备、提交；或直接涉及用户本人负责的事、他参与的项目、他发起的请求。
+- false：@所有人 的例行通知、公告、播报、报表；别人之间的讨论或安排；群里的闲聊；机器人/系统播报；用户只是被抄送。
+- 拿不准时按 false 处理：宁可漏掉一条，也不要拿无关消息打扰用户。
+
+有关时（relevant 为 true），按内容归入三类之一：
 - todo（待办）：需要用户本人去做、处理、跟进、答复、准备、提交的事。
 - notice（通知）：不需要用户动手，主要是知会、同步、公告、别人的安排或信息。
 - memo（备忘）：不需要行动但值得留存的信息、资料、链接、记录（尤其用户发给自己的内容）。
 
-只输出一行 JSON，不要代码块、不要解释：
-{"category":"todo","title":"不超过30字，具体说明要做什么","description":"前因后果：谁、在哪、要求什么、背景/为什么"}
+只输出一行 JSON，不要代码块、不要解释。有关时：
+{"relevant":true,"category":"todo","title":"不超过30字，具体说明要做什么","description":"前因后果：谁、在哪、要求什么、背景/为什么"}
+无关时：
+{"relevant":false,"category":"notice","reason":"一句话说明为什么与用户无关"}
 
 规则：
 - title 不带【】前缀，也不写"待办/通知/备忘"字样。
@@ -77,9 +90,11 @@ export function promptFor(input: MessageContext): string {
 }
 
 const UnderstoodSchema = z.object({
+  relevant: z.boolean().optional(),
   category: z.enum(['todo', 'notice', 'memo']),
-  title: z.string(),
+  title: z.string().optional(),
   description: z.string().optional(),
+  reason: z.string().optional(),
 })
 
 /** Reads the model's one-line JSON answer; an unusable answer falls back to the raw message so nothing is lost. */
@@ -106,14 +121,16 @@ export function parseUnderstood(raw: string, input: MessageContext): Understood 
       const parsed = UnderstoodSchema.safeParse(JSON.parse(candidate))
       if (parsed.success) {
         return {
+          relevant: parsed.data.relevant !== false,
           category: parsed.data.category,
-          title: parsed.data.title.trim() || summarize(input.text),
+          title: parsed.data.title?.trim() || summarize(input.text),
           detail: parsed.data.description?.trim() || input.text,
+          reason: parsed.data.reason?.trim() || undefined,
         }
       }
     } catch { /* fall through to the safe fallback */ }
   }
-  return { category: input.source === 'self' ? 'memo' : 'todo', title: summarize(input.text), detail: input.text }
+  return { relevant: true, category: input.source === 'self' ? 'memo' : 'todo', title: summarize(input.text), detail: input.text }
 }
 
 /** The prompt an agent Session gets: the same instructions the plain LLM path uses, plus a no-tool reminder. */
@@ -334,7 +351,11 @@ async function handleAtMention(rt: Loops, event: AtMentionEvent, signal: AbortSi
     understood = await attempt(rt, input, signal)
   } catch (error) {
     rt.status.set('at', 'error', `理解失败，原文归档：${messageOf(error)}`)
-    understood = { category: 'todo', title: summarize(input.text), detail: `${input.text}\n\n（AI 理解失败，原文归档）` }
+    understood = { relevant: true, category: 'todo', title: summarize(input.text), detail: `${input.text}\n\n（AI 理解失败，原文归档）` }
+  }
+  if (!understood.relevant) {
+    rt.skip(understood, 'at', atMentionNote(event))
+    return
   }
   await rt.archive(understood, 'at', atMentionNote(event), signal)
     .catch((error: unknown) => { rt.status.set('at', 'error', messageOf(error)) })
@@ -448,8 +469,10 @@ async function handleSelfMessage(rt: Loops, message: z.infer<typeof SelfMessageS
     understood = await attempt(rt, input, signal)
   } catch (error) {
     rt.status.set('self', 'error', `理解失败，原文归档：${messageOf(error)}`)
-    understood = { category: 'memo', title: summarize(input.text || message.messageType || ''), detail: `${input.text || '(无文字内容)'}\n\n（AI 理解失败，原文归档）` }
+    understood = { relevant: true, category: 'memo', title: summarize(input.text || message.messageType || ''), detail: `${input.text || '(无文字内容)'}\n\n（AI 理解失败，原文归档）` }
   }
+  // A message the operator sends to themselves is always theirs, whatever the analysis says about relevance.
+  understood = { ...understood, relevant: true }
   const kind = message.messageType ? ` · ${message.messageType}` : ''
   await rt.archive(understood, 'self', message.createTime ? `发给自己${kind} · ${message.createTime}` : `发给自己${kind}`, signal)
     .catch((error: unknown) => { rt.status.set('self', 'error', messageOf(error)) })

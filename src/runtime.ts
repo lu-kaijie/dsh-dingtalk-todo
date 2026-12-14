@@ -133,6 +133,19 @@ export class Runtime implements Loops {
     }
   }
 
+  /** Unrelated messages are shown as skipped on the panel, so each @ is still accounted for. */
+  skip(understood: Understood, source: 'at' | 'self', note: string): void {
+    this.record({
+      at: new Date().toISOString(),
+      source,
+      category: understood.category,
+      title: PREFIX[understood.category] + summarize(understood.title, 30),
+      ok: true,
+      status: 'skipped',
+      reason: understood.reason ?? note,
+    })
+  }
+
   private record(item: RecentItem): void {
     this.state.recent = pushRecent(this.state.recent, item)
     this.touch()

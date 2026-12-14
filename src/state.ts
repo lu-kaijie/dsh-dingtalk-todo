@@ -11,6 +11,9 @@ export interface RecentItem {
   ok: boolean
   taskId?: string
   error?: string
+  /** Set when the analysis judged the message unrelated and no todo was created. */
+  status?: 'created' | 'skipped'
+  reason?: string
 }
 
 export interface TodoState {

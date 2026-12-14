@@ -80,11 +80,14 @@ function Recent({ item }) {
       style: {
         flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         textDecoration: item.error ? 'line-through' : 'none',
+        opacity: item.status === 'skipped' ? 0.55 : 1,
       },
     }, item.title || '（空）'),
     item.error
       ? React.createElement('span', { style: { color: '#f85149', fontSize: 12, flex: 'none' } }, '失败')
-      : null)
+      : item.status === 'skipped'
+        ? React.createElement('span', { style: { color: 'var(--dsh-color-text-tertiary, #6b7280)', fontSize: 12, flex: 'none' } }, '跳过')
+        : null)
 }
 
 function Panel() {
