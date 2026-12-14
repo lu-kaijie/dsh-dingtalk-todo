@@ -20,9 +20,7 @@ export const Config = s.object({
   ignoreSenders: s.array(s.string()).default([])
     .description('Senders to ignore completely, matched against the sender name on each message. Leave empty to accept everyone.'),
   ignoreBots: s.boolean().default(true)
-    .description('Ignore bot and system senders: names the platform lists as bots, and senders whose name matches ignoreNamePatterns.'),
-  ignoreNamePatterns: s.array(s.string()).default(['系统', '机器人', '助手', '播报', '告警'])
-    .description('Name fragments that mark a sender as a bot or system account, for senders the platform bot list does not cover (for example 系统发布通知).'),
+    .description('Ignore bot senders: a sender that the group bot list or the platform bot search reports as a bot never creates a todo.'),
   allowSenders: s.array(s.string()).default([])
     .description('Senders that are always treated as people, overriding the bot detection.'),
 }).description('Listens to your DingTalk @-mentions and the messages you send yourself, asks its own agent Session what each message asks of you, and archives it into a private DingTalk todo.')

@@ -9,7 +9,6 @@ declare const Config: s<Schemastery.ObjectS<NoInfer<{
   pollSeconds: s<number, number, "defined">;
   ignoreSenders: s<string[], string[], "defined">;
   ignoreBots: s<boolean, boolean, "defined">;
-  ignoreNamePatterns: s<string[], string[], "defined">;
   allowSenders: s<string[], string[], "defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
   stateDir: s<string, string, "defined">;
@@ -19,7 +18,6 @@ declare const Config: s<Schemastery.ObjectS<NoInfer<{
   pollSeconds: s<number, number, "defined">;
   ignoreSenders: s<string[], string[], "defined">;
   ignoreBots: s<boolean, boolean, "defined">;
-  ignoreNamePatterns: s<string[], string[], "defined">;
   allowSenders: s<string[], string[], "defined">;
 }>>, "plain">;
 type TodoConfig = ReturnType<typeof Config>;

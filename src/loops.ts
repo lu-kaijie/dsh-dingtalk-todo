@@ -231,16 +231,6 @@ export function botMatch(sender: string, bots: readonly { name: string }[]): boo
   })
 }
 
-/** Whether the sender name contains a fragment that marks a bot or system account. */
-export function nameLooksLikeBot(sender: string, patterns: readonly string[]): boolean {
-  const value = sender.trim().toLowerCase()
-  if (!value) return false
-  return patterns.some(pattern => {
-    const fragment = pattern.trim().toLowerCase()
-    return fragment.length > 0 && value.includes(fragment)
-  })
-}
-
 /** The bot names of one group, fetched once per conversation and cached in the state file. */
 async function groupBotNames(rt: Loops, conversationId: string): Promise<string[]> {
   if (!conversationId.trim()) return []
@@ -258,11 +248,6 @@ async function groupBotNames(rt: Loops, conversationId: string): Promise<string[
 async function botSender(rt: Loops, sender: string, conversationId?: string): Promise<boolean> {
   if (!rt.config.ignoreBots || !sender.trim()) return false
   if (ignoredSender(rt.config.allowSenders, sender)) return false
-  if (nameLooksLikeBot(sender, rt.config.ignoreNamePatterns)) {
-    rt.state.bots = { ...rt.state.bots, [sender]: true }
-    rt.touch()
-    return true
-  }
   if (conversationId) {
     const groupBots = await groupBotNames(rt, conversationId)
     if (botMatch(sender, groupBots.map(name => ({ name })))) {
